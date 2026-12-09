@@ -9,8 +9,10 @@ from collections import Counter
 from pathlib import Path
 
 from local_group import check, read_json, validate_data, write_new
+from shape_budget import budget_report, template_collisions
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+BUNDLED_SOURCES = (ASSETS / "basic-parts.json", ASSETS / "shape-parts.json")
 IDENTITY = {"Position": [0, 0, 0], "Rotation": [1, 0, 0, 0], "Scale": [1, 1, 1]}
 BASIC = {"UGC_Base_001", "UGC_Base_003", "UGC_Base_008", "UGC_Base_011", "Text"}
 OPTIONS = {"template", "name", "position", "rotation", "scale", "color", "collision",
@@ -28,6 +30,18 @@ def rgb(value):
     return [int(value[i:i+2], 16) / 255 for i in (1, 3, 5)]
 
 
+def check_static_sample(sample, obj):
+    nodes = obj["Components"]
+    types = [n["$type"] for n in nodes]
+    template = sample["$template"]
+    check(sample["$type"] == "AuItem" and len(types) == 3 and
+          types.count("AuSceneComponent") == types.count("AuCollisionComponent") == 1 and
+          (types.count("AuMeshComponent") + types.count("AuTextMeshComponent") == 1),
+          f"{template} is not a standalone static mesh or text sample")
+    check(not sample.get("Children") and sample.get("Active") is True and not sample.get("Properties"),
+          f"Export an active, unconfigured standalone sample for {template}")
+
+
 def read_templates(paths, needed):
     found, reserved = {}, set()
     for path in paths:
@@ -40,15 +54,7 @@ def read_templates(paths, needed):
             template = s.get("$template")
             if template not in needed or template in found:
                 continue
-            nodes = obj["Components"]
-            types = [n["$type"] for n in nodes]
-            # These helpers clone static native geometry. Other behaviors have separate dependencies.
-            check(s["$type"] == "AuItem" and len(types) == 3 and
-                  types.count("AuSceneComponent") == types.count("AuCollisionComponent") == 1 and
-                  (types.count("AuMeshComponent") + types.count("AuTextMeshComponent") == 1),
-                  f"{template} is not a standalone static mesh or text sample")
-            check(not s.get("Children") and s.get("Active") is True and not s.get("Properties"),
-                  f"Export an active, unconfigured standalone sample for {template}")
+            check_static_sample(s, obj)
             found[template] = (s, obj)
     check(needed <= found.keys(), f"Supply --from-card with a local sample for {sorted(needed-found.keys())}")
     return found, reserved
@@ -85,8 +91,12 @@ def instantiate(part, sample, uid):
     nodes["AuSceneComponent"]["LocalTransform"] = copy.deepcopy(s["Transform"])
     code = s["$template"]
     if "collision" in part:
-        check(code in BASIC and type(part["collision"]) is bool, "Keep the donor collision for other assets")
-        nodes["AuCollisionComponent"].update(bCollisionEnabled=part["collision"], CollisionType=int(part["collision"]), ShapeType=0)
+        check(type(part["collision"]) is bool, "collision must be true or false")
+        collider = nodes["AuCollisionComponent"]
+        if code in BASIC:
+            collider.update(bCollisionEnabled=part["collision"], CollisionType=int(part["collision"]), ShapeType=0)
+        else:
+            check(collider.get("bCollisionEnabled") is part["collision"], "Keep the donor collision for other assets")
     if code == "Text":
         node = nodes["AuTextMeshComponent"]
         check(isinstance(part.get("text"), str) and part["text"], "Text requires content")
@@ -114,17 +124,15 @@ def build(plan, sources):
     name, parts = plan["name"], plan["parts"]
     check(isinstance(name, str) and name.strip() and isinstance(parts, list) and parts, "Expected name and parts")
     counts = Counter(p["template"] for p in parts)
+    templates, reserved = read_templates([*sources, *BUNDLED_SOURCES], set(counts))
     budget = plan.get("budget")
     if budget is not None:
-        check(isinstance(budget, dict) and set(budget) <= {"limit","unit_estimates","reserve"}, "Invalid budget fields")
-        rates = budget["unit_estimates"]
-        check(isinstance(rates, dict) and counts.keys() <= rates.keys(), "Missing unit estimates for one or more templates")
-        estimate = sum(n*number(rates[k], k, 0.01) for k,n in counts.items())
-        reserve = number(budget.get("reserve", 0), "reserve", 0)
-        limit = number(budget["limit"], "limit", 0)
-        print(f"Estimate {estimate:g} + reserve {reserve:g}, limit {limit:g}. Verify the actual map delta.")
-        check(estimate + reserve <= limit, "Estimated group exceeds the plan limit")
-    templates, reserved = read_templates([*sources, ASSETS / "basic-parts.json"], set(counts))
+        report = budget_report(parts, budget, donor_collisions=template_collisions(templates))
+        for row in report["rows"]:
+            print(f"{row['template']} × {row['count']} @ {row['unit_rate']:g} = {row['subtotal']:g}"
+                  f" (collision={row['collision']}, {row['source']})")
+        print(f"Estimate {report['estimate']:g} + reserve {report['reserve']:g}, limit {report['limit']:g}. Verify the actual map delta.")
+        check(report["within_limit"], "Estimated group exceeds the plan limit")
     identity_data = json.dumps([plan, templates], ensure_ascii=False, sort_keys=True, separators=(",",":"))
     digest = hashlib.sha256(identity_data.encode()).digest()
     base = (1 << 60) | ((int.from_bytes(digest[:6], "big") >> 8) << 20)
