@@ -96,6 +96,15 @@ def drag(folder,start,end):
         reference = img.convert("RGB")
     win = window.locate()
     require(identity(win) == receipt["target"] and window.foreground(win), "Foreground editor changed")
+    def spend():
+        with (folder/"used").open("x",encoding="utf-8") as used:
+            used.write("Inspect the scene before repeating.")
+    guarded_drag(win, reference, start, end, fresh, spend)
+    print("One mouse drag sent. Verify map delta and selected object before any further action.")
+
+
+def guarded_drag(win, reference, start, end, fresh, spend, check_context=None):
+    """Shared CLI/MCP one-shot primitive. Call spend before the first mouse-down."""
     require(win.own_level >= win.app_level, "editor_has_higher_integrity")
     require(start != end and all(in_frame(p,reference) for p in (start,end)), "Invalid client points")
     for p in (start,*route(start,end)):
@@ -105,6 +114,8 @@ def drag(folder,start,end):
         frame,mode = window.capture(win,live=True)
         require(mode == "foreground" and frame.size == reference.size and
                 similar(reference,frame,start,card=True) and similar(reference,frame,end), "Card or drop site changed")
+        if check_context is not None:
+            check_context(frame)
     check_pixels()
     screen = window.check_point(win,start)
     win32api.SetCursorPos(screen)
@@ -112,8 +123,7 @@ def drag(folder,start,end):
     check_pixels()
     require(window.check_point(win,start) == gui.GetCursorPos(), "Pointer moved")
     # Exclusive receipt consumption precedes the first button event. No automatic retry.
-    with (folder/"used").open("x",encoding="utf-8") as used:
-        used.write("Inspect the scene before repeating.")
+    spend()
     try:
         mouse(2)
         time.sleep(.14)
@@ -126,7 +136,6 @@ def drag(folder,start,end):
         require(guarded_point(win,end) == gui.GetCursorPos(), "Editor changed before release")
     finally:
         mouse(4)
-    print("One mouse drag sent. Verify map delta and selected object before any further action.")
 
 
 def main():

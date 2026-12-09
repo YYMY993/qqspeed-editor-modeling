@@ -33,9 +33,10 @@ class Observation:
 
 
 class Controller:
-    def __init__(self, backend=window, reader=read_frame):
+    def __init__(self, backend=window, reader=read_frame, hud_reader=None):
         self.backend = backend
         self.reader = reader
+        self.hud_reader = hud_reader
         self.last = None
 
     def status(self):
@@ -61,7 +62,13 @@ class Controller:
             raise Unavailable("window_changed_during_read")
         result = {"panel": p.kind, "source": mode, "object_type": p.title or None,
                   "fields": p.values, "selection_outline_visible": bool(p.outline),
-                  "writable_fields": [], "observation": None}
+                  "object_cost": p.cost, "map_budget": None, "writable_fields": [], "observation": None}
+        if self.hud_reader is not None:
+            try:
+                hud = self.hud_reader(frame)
+                result["map_budget"] = {"used":hud["used"],"limit":hud["limit"]}
+            except Unavailable:
+                pass
         if w.own_level < w.app_level:
             result["write_blocker"] = "editor_has_higher_integrity"
         elif mode != "foreground" or not self.backend.unobstructed(w):
