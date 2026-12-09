@@ -12,7 +12,7 @@
 
 ### 安装技能
 
-将 ZIP 里的整个 `qqspeed-editor-modeling` 目录放入当前 Codex 的 `skills` 目录。默认位置是 `%USERPROFILE%\.codex\skills`，设置了 `CODEX_HOME` 时用其下的 `skills`。应只有一层同名目录，`SKILL.md` 在它的根部。复制新版本前保留自己的本地偏好与修改。在新对话输入 `$qqspeed-editor-modeling` 即可调用。也可直接把 ZIP 给自己的 Codex，请它按本页安装、自检。
+将 ZIP 中含有 `SKILL.md` 的目录放入当前 Codex 的 `skills` 目录，并命名为 `qqspeed-editor-modeling`。GitHub 的 **Code → Download ZIP** 会在目录名后附上分支名，例如 `-main`，安装时去掉后缀。默认位置是 `%USERPROFILE%\.codex\skills`，设置了 `CODEX_HOME` 时用其下的 `skills`。复制新版本前保留自己的本地偏好与修改。在新对话输入 `$qqspeed-editor-modeling` 即可调用。也可直接把 ZIP 给自己的 Codex，请它按本页安装、自检。
 
 以下 PowerShell 初始化本次命令用的路径。在技能目录里运行时直接取当前目录。每个输出目录选一个新的工作目录。
 
@@ -24,6 +24,12 @@ $demoDir = Join-Path ([IO.Path]::GetTempPath()) ('qqspeed-demo-' + [guid]::NewGu
 ```
 
 ### 离线自检
+
+先用 Python 标准库查询第 24 项。输出应显示总共 50 项，命中的 `1/4薄圆筒` 对应 `UGC_Base_022b`，单件实测占用 20。这项查询只读取随包图鉴。
+
+```powershell
+& $py -B -X utf8 (Join-Path $skillDir 'scripts/shape_lookup.py') --menu --index 24
+```
 
 提供 Python 3.12 的环境即可运行。使用自己的虚拟环境也可以，把 `$py` 指向那个环境的 python。若缺预览依赖，在该环境运行 `& $py -m pip install numpy Pillow`。
 
@@ -39,7 +45,7 @@ $demoDir = Join-Path ([IO.Path]::GetTempPath()) ('qqspeed-demo-' + [guid]::NewGu
 
 ### 启用现场桥接
 
-先检查当前会话是否已经提供 `qqspeed-editor` 的三个工具。可用就直接检查编辑器，仅在安装或升级桥接时运行下面的安装程序。脚本安装到当前用户的 `%LOCALAPPDATA%\qqspeed-editor-mcp`，联网下载所需库；仅安装阶段注册此用户的 Codex MCP。以下命令在使用者同意安装的机器上运行，无需管理员权限。
+先检查当前会话是否已经提供 `qqspeed-editor` 的五个工具。除了观察、面板读取和微调，当前版本还提供 `prepare_card_drag` 与 `place_prepared_card`。常驻连接可能保留上个版本的工具清单，重连后读取新清单。可用就直接检查编辑器，仅在安装或升级桥接时运行下面的安装程序。脚本安装到当前用户的 `%LOCALAPPDATA%\qqspeed-editor-mcp`，联网下载所需库；仅安装阶段注册此用户的 Codex MCP。以下命令在使用者同意安装的机器上运行，无需管理员权限。
 
 ```powershell
 $bridge = Join-Path $skillDir 'scripts/editor_mcp'
@@ -54,7 +60,7 @@ $bridgePy = Join-Path $env:LOCALAPPDATA 'qqspeed-editor-mcp/venv/Scripts/python.
 
 ### 一次拖放
 
-优先用可用的编辑器桌面工具。随包的 `card_drag.py` 也可完成一次有即时截图依据的拖放。它识别当前唯一 GAMEAPP 构建区，使用客户区像素。打开“我的组件”，找到实际卡片和空区，记录基线。命令由操作者根据刚取得的实拍运行。
+优先用可用的编辑器桌面工具。按卡名拖放和结果回读见[操作与恢复](operations.md)。随包的 `card_drag.py` 也可完成一次有即时截图依据的坐标拖放。它识别当前唯一 GAMEAPP 构建区，使用客户区像素。打开“我的组件”，找到实际卡片和空区，记录基线。命令由操作者根据刚取得的实拍运行。
 
 ```powershell
 $drag = Join-Path $bridge 'card_drag.py'
