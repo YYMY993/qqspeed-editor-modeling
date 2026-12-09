@@ -10,7 +10,7 @@ import sys
 
 
 SOURCE = Path(__file__).resolve().parent
-MODULES = ("server.py","window.py","panel.py","controller.py","capture_window.py","card_drag.py")
+MODULES = ("server.py","window.py","panel.py","controller.py","capture_window.py","card_drag.py","placement.py")
 
 
 def registry_entry(cli):

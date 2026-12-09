@@ -40,13 +40,15 @@ class Panel:
     buttons: dict
     left: int
     outline: str | None
+    cost: int | None = None
 
 
-def outline_signature(rgb, left):
+def outline_signature(rgb, left, *, group=False):
     h, w = rgb.shape[:2]
     scene = rgb[int(.12*h):int(.87*h), int(.12*w):max(int(.12*w), left-6)]
     r, g, b = scene.transpose(2, 0, 1)
-    mask = (r >= 245) & (g >= 121) & (g <= 134) & (b < 9)
+    mask = ((g >= 225) & (r < 55) & (b < 55) if group else
+            (r >= 245) & (g >= 121) & (g <= 134) & (b < 9))
     ys, xs = np.where(mask)
     if len(xs) < 80 or np.ptp(xs) < 12 or np.ptp(ys) < 12:
         return None
@@ -94,14 +96,17 @@ def parse(rgb, tokens, offset):
         kind = "sky_settings" if any("天空" in t.text for t in tokens) else "unrecognized"
         return Panel(kind, "", {}, {}, offset, None)
     anchor = only(precision)
-    heads = [only([t for t in tokens if t.text == name and t.score >= .80 and
-                   t.y > anchor.y and abs(t.x-anchor.x) < 2.5*anchor.height]) for name in SECTIONS]
-    if sorted(t.y for t in heads) != [t.y for t in heads]:
-        raise Unavailable("unexpected_section_order")
     cost = only([t for t in tokens if "占用值" in t.text and t.y < anchor.y])
     names = [t for t in tokens if t.y < cost.y and cost.y-t.y < 2.5*max(cost.height, t.height)
              and abs(t.x-cost.x) <= 2.2*cost.height and t.score >= .80]
     name = only(names).text
+    group = name == "组件" and any(t.text=="组件" and t.x>anchor.x and
+                                abs(t.y-anchor.y)<anchor.height for t in tokens)
+    sections = tuple(SECTIONS)[:3] if group else tuple(SECTIONS)
+    heads = [only([t for t in tokens if t.text == section and t.score >= .80 and
+                   t.y > anchor.y and abs(t.x-anchor.x) < 2.5*anchor.height]) for section in sections]
+    if sorted(t.y for t in heads) != [t.y for t in heads]:
+        raise Unavailable("unexpected_section_order")
     values, buttons = {}, {}
     for i, head in enumerate(heads):
         end = heads[i+1].y if i+1 < len(heads) else head.y + (head.y-heads[i-1].y)
@@ -121,7 +126,9 @@ def parse(rgb, tokens, offset):
             controls = find_buttons(rgb, num, axis, dy)
             if controls:
                 buttons[key] = {sign: (offset+x, y) for sign, (x, y) in controls.items()}
-    return Panel("precision", name, values, buttons, offset, None)
+    price = re.fullmatch(r".*?占用值[:：]?(\d+)",cost.text)
+    return Panel("group_precision" if group else "precision", name, values, buttons, offset, None,
+                 int(price[1]) if price and cost.score >= .84 else None)
 
 
 def read_frame(image):
@@ -130,7 +137,7 @@ def read_frame(image):
     # UI scale varies independently of viewport width. Find labels within a right-hand strip.
     offset = max(0, width - min(570, max(355, round(width*.24))))
     crop = rgb[:min(rgb.shape[0], 1250), offset:]
-    result = engine()(cv2.cvtColor(crop, cv2.COLOR_RGB2BGR), use_cls=False)
+    result = engine()(cv2.cvtColor(crop, cv2.COLOR_RGB2BGR), use_det=True, use_cls=False)
     tokens = []
     if result.txts is not None:
         for word, box, score in zip(result.txts, result.boxes, result.scores):
@@ -141,6 +148,6 @@ def read_frame(image):
             tokens.append(Token(word, round(float(x)), round(float(y)),
                                 int(np.ptp(box[:, 1])), float(score)))
     panel = parse(crop, tokens, offset)
-    if panel.kind == "precision":
-        panel.outline = outline_signature(rgb, offset)
+    if panel.kind in ("precision", "group_precision"):
+        panel.outline = outline_signature(rgb, offset, group=panel.kind=="group_precision")
     return panel

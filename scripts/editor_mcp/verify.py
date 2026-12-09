@@ -279,5 +279,7 @@ if __name__ == "__main__":
     args = cli.parse_args()
     replay(args.evidence)
     replay_card_drag()
+    from verify_placement import replay as replay_placement
+    replay_placement(args.evidence)
     if args.windows_input or args.window_replay:
         windows_input(args.evidence, args.windows_input)
